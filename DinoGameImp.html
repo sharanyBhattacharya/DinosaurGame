@@ -1,0 +1,1545 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Dino Adventure</title>
+
+    <style>
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            background: linear-gradient(
+                to bottom,
+                #74c0fc,
+                #d0ebff
+            );
+
+            font-family: Arial, sans-serif;
+
+            display: flex;
+            justify-content: center;
+            align-items: center;
+
+            min-height: 100vh;
+        }
+
+        .game-container {
+            width: 95%;
+            max-width: 1100px;
+
+            text-align: center;
+        }
+
+        h1 {
+            margin: 10px;
+
+            font-size: 36px;
+
+            color: #14532d;
+
+            text-shadow:
+                2px 2px white;
+        }
+
+        .instructions {
+            margin-bottom: 10px;
+
+            font-size: 17px;
+
+            color: #17324d;
+        }
+
+        canvas {
+
+            width: 100%;
+
+            max-width: 1000px;
+
+            height: auto;
+
+            display: block;
+
+            margin: auto;
+
+            border: 4px solid #14532d;
+
+            border-radius: 12px;
+
+            background: #87ceeb;
+
+            box-shadow:
+                0 8px 25px rgba(0,0,0,0.25);
+        }
+
+        button {
+
+            margin-top: 15px;
+
+            padding: 12px 30px;
+
+            font-size: 17px;
+
+            font-weight: bold;
+
+            border: none;
+
+            border-radius: 8px;
+
+            background: #16a34a;
+
+            color: white;
+
+            cursor: pointer;
+
+            box-shadow:
+                0 4px 0 #166534;
+        }
+
+        button:hover {
+
+            background: #15803d;
+        }
+
+        button:active {
+
+            transform: translateY(3px);
+
+            box-shadow:
+                0 1px 0 #166534;
+        }
+
+    </style>
+</head>
+
+<body>
+
+<div class="game-container">
+
+    <h1>🦖 DINO ADVENTURE</h1>
+
+    <div class="instructions">
+
+        Press <b>SPACE</b> or <b>↑</b> to jump!
+
+        &nbsp; | &nbsp;
+
+        Avoid the 🌵 🪨 🌿
+
+    </div>
+
+    <canvas
+        id="gameCanvas"
+        width="1000"
+        height="450">
+    </canvas>
+
+    <button onclick="restartGame()">
+        🔄 RESTART GAME
+    </button>
+
+</div>
+
+
+<script>
+
+    // =====================================================
+    // CANVAS
+    // =====================================================
+
+    const canvas =
+        document.getElementById("gameCanvas");
+
+    const ctx =
+        canvas.getContext("2d");
+
+    const WIDTH = canvas.width;
+
+    const HEIGHT = canvas.height;
+
+    const groundY = 370;
+
+
+    // =====================================================
+    // GAME VARIABLES
+    // =====================================================
+
+    let gameOver = false;
+
+    let score = 0;
+
+    let gameSpeed = 6;
+
+    let obstacleTimer = 0;
+
+    let nextObstacleTime = 100;
+
+
+    // =====================================================
+    // AUDIO
+    // =====================================================
+
+    let audioContext = null;
+
+
+    function playJumpSound() {
+
+        // Create audio system only after user interaction
+
+        if (!audioContext) {
+
+            audioContext =
+                new (
+                    window.AudioContext ||
+                    window.webkitAudioContext
+                )();
+        }
+
+        if (audioContext.state === "suspended") {
+
+            audioContext.resume();
+        }
+
+
+        const oscillator =
+            audioContext.createOscillator();
+
+        const gain =
+            audioContext.createGain();
+
+
+        oscillator.type = "square";
+
+        oscillator.frequency.setValueAtTime(
+            500,
+            audioContext.currentTime
+        );
+
+        oscillator.frequency.exponentialRampToValueAtTime(
+            850,
+            audioContext.currentTime + 0.12
+        );
+
+
+        gain.gain.setValueAtTime(
+            0.15,
+            audioContext.currentTime
+        );
+
+        gain.gain.exponentialRampToValueAtTime(
+            0.01,
+            audioContext.currentTime + 0.15
+        );
+
+
+        oscillator.connect(gain);
+
+        gain.connect(
+            audioContext.destination
+        );
+
+
+        oscillator.start();
+
+        oscillator.stop(
+            audioContext.currentTime + 0.15
+        );
+    }
+
+
+    // =====================================================
+    // CRASH SOUND
+    // =====================================================
+
+    function playCrashSound() {
+
+        if (!audioContext) {
+
+            audioContext =
+                new (
+                    window.AudioContext ||
+                    window.webkitAudioContext
+                )();
+        }
+
+
+        const oscillator =
+            audioContext.createOscillator();
+
+        const gain =
+            audioContext.createGain();
+
+
+        oscillator.type = "sawtooth";
+
+
+        oscillator.frequency.setValueAtTime(
+            180,
+            audioContext.currentTime
+        );
+
+        oscillator.frequency.exponentialRampToValueAtTime(
+            50,
+            audioContext.currentTime + 0.3
+        );
+
+
+        gain.gain.setValueAtTime(
+            0.18,
+            audioContext.currentTime
+        );
+
+        gain.gain.exponentialRampToValueAtTime(
+            0.01,
+            audioContext.currentTime + 0.3
+        );
+
+
+        oscillator.connect(gain);
+
+        gain.connect(
+            audioContext.destination
+        );
+
+
+        oscillator.start();
+
+        oscillator.stop(
+            audioContext.currentTime + 0.3
+        );
+    }
+
+
+    // =====================================================
+    // DINOSAUR
+    // =====================================================
+
+    const dino = {
+
+        x: 100,
+
+        y: groundY - 70,
+
+        width: 60,
+
+        height: 70,
+
+        velocityY: 0,
+
+        gravity: 0.9,
+
+        jumpPower: -17,
+
+        jumping: false
+    };
+
+
+    // =====================================================
+    // OBSTACLES
+    // =====================================================
+
+    let obstacles = [];
+
+
+    // =====================================================
+    // CLOUDS
+    // =====================================================
+
+    let clouds = [
+
+        {
+            x: 150,
+            y: 70,
+            size: 1
+        },
+
+        {
+            x: 500,
+            y: 110,
+            size: 0.8
+        },
+
+        {
+            x: 800,
+            y: 60,
+            size: 1.2
+        }
+
+    ];
+
+
+    // =====================================================
+    // DRAW SKY
+    // =====================================================
+
+    function drawBackground() {
+
+        // Sky
+
+        const skyGradient =
+            ctx.createLinearGradient(
+                0,
+                0,
+                0,
+                HEIGHT
+            );
+
+        skyGradient.addColorStop(
+            0,
+            "#4dabf7"
+        );
+
+        skyGradient.addColorStop(
+            0.65,
+            "#a5d8ff"
+        );
+
+        skyGradient.addColorStop(
+            1,
+            "#d8f3dc"
+        );
+
+
+        ctx.fillStyle =
+            skyGradient;
+
+        ctx.fillRect(
+            0,
+            0,
+            WIDTH,
+            HEIGHT
+        );
+
+
+        // Sun
+
+        ctx.fillStyle =
+            "#ffd43b";
+
+        ctx.beginPath();
+
+        ctx.arc(
+            850,
+            80,
+            42,
+            0,
+            Math.PI * 2
+        );
+
+        ctx.fill();
+
+
+        // Clouds
+
+        for (let cloud of clouds) {
+
+            drawCloud(
+                cloud.x,
+                cloud.y,
+                cloud.size
+            );
+        }
+
+
+        // Mountains
+
+        ctx.fillStyle =
+            "#74a57f";
+
+        ctx.beginPath();
+
+        ctx.moveTo(0, groundY);
+
+        ctx.lineTo(150, 250);
+
+        ctx.lineTo(300, groundY);
+
+        ctx.lineTo(450, 230);
+
+        ctx.lineTo(620, groundY);
+
+        ctx.lineTo(780, 250);
+
+        ctx.lineTo(1000, groundY);
+
+        ctx.closePath();
+
+        ctx.fill();
+
+
+        // Grass area
+
+        ctx.fillStyle =
+            "#52b788";
+
+        ctx.fillRect(
+            0,
+            groundY,
+            WIDTH,
+            HEIGHT - groundY
+        );
+
+
+        // Ground line
+
+        ctx.strokeStyle =
+            "#1b4332";
+
+        ctx.lineWidth = 4;
+
+        ctx.beginPath();
+
+        ctx.moveTo(
+            0,
+            groundY
+        );
+
+        ctx.lineTo(
+            WIDTH,
+            groundY
+        );
+
+        ctx.stroke();
+
+
+        // Grass marks
+
+        ctx.strokeStyle =
+            "#2d6a4f";
+
+        ctx.lineWidth = 2;
+
+
+        for (
+            let x = 0;
+            x < WIDTH;
+            x += 35
+        ) {
+
+            ctx.beginPath();
+
+            ctx.moveTo(
+                x,
+                groundY + 12
+            );
+
+            ctx.lineTo(
+                x + 8,
+                groundY + 5
+            );
+
+            ctx.stroke();
+        }
+    }
+
+
+    // =====================================================
+    // CLOUD
+    // =====================================================
+
+    function drawCloud(
+        x,
+        y,
+        size
+    ) {
+
+        ctx.fillStyle =
+            "rgba(255,255,255,0.9)";
+
+
+        ctx.beginPath();
+
+        ctx.arc(
+            x,
+            y,
+            20 * size,
+            0,
+            Math.PI * 2
+        );
+
+        ctx.arc(
+            x + 25 * size,
+            y - 10 * size,
+            25 * size,
+            0,
+            Math.PI * 2
+        );
+
+        ctx.arc(
+            x + 55 * size,
+            y,
+            20 * size,
+            0,
+            Math.PI * 2
+        );
+
+        ctx.fill();
+    }
+
+
+    // =====================================================
+    // DRAW DINOSAUR
+    // =====================================================
+
+    function drawDinosaur() {
+
+        const x = dino.x;
+
+        const y = dino.y;
+
+
+        // Tail
+
+        ctx.fillStyle =
+            "#2f9e44";
+
+        ctx.beginPath();
+
+        ctx.moveTo(
+            x + 15,
+            y + 30
+        );
+
+        ctx.lineTo(
+            x - 25,
+            y + 52
+        );
+
+        ctx.lineTo(
+            x + 15,
+            y + 50
+        );
+
+        ctx.closePath();
+
+        ctx.fill();
+
+
+        // Body
+
+        ctx.fillStyle =
+            "#2f9e44";
+
+        ctx.fillRect(
+            x + 10,
+            y + 25,
+            38,
+            30
+        );
+
+
+        // Neck
+
+        ctx.fillRect(
+            x + 30,
+            y + 18,
+            16,
+            25
+        );
+
+
+        // Head
+
+        ctx.fillRect(
+            x + 30,
+            y + 5,
+            32,
+            30
+        );
+
+
+        // Snout
+
+        ctx.fillRect(
+            x + 52,
+            y + 18,
+            17,
+            12
+        );
+
+
+        // Legs
+
+        ctx.fillRect(
+            x + 15,
+            y + 50,
+            9,
+            20
+        );
+
+        ctx.fillRect(
+            x + 37,
+            y + 50,
+            9,
+            20
+        );
+
+
+        // Eye
+
+        ctx.fillStyle =
+            "white";
+
+        ctx.beginPath();
+
+        ctx.arc(
+            x + 52,
+            y + 13,
+            4,
+            0,
+            Math.PI * 2
+        );
+
+        ctx.fill();
+
+
+        // Eye pupil
+
+        ctx.fillStyle =
+            "black";
+
+        ctx.beginPath();
+
+        ctx.arc(
+            x + 53,
+            y + 13,
+            2,
+            0,
+            Math.PI * 2
+        );
+
+        ctx.fill();
+
+
+        // Mouth
+
+        ctx.strokeStyle =
+            "white";
+
+        ctx.lineWidth = 2;
+
+        ctx.beginPath();
+
+        ctx.moveTo(
+            x + 52,
+            y + 26
+        );
+
+        ctx.lineTo(
+            x + 65,
+            y + 26
+        );
+
+        ctx.stroke();
+
+
+        // Dino spikes
+
+        ctx.fillStyle =
+            "#1b7f3a";
+
+        ctx.beginPath();
+
+        ctx.moveTo(
+            x + 12,
+            y + 25
+        );
+
+        ctx.lineTo(
+            x + 20,
+            y + 15
+        );
+
+        ctx.lineTo(
+            x + 25,
+            y + 25
+        );
+
+        ctx.closePath();
+
+        ctx.fill();
+    }
+
+
+    // =====================================================
+    // CREATE OBSTACLE
+    // =====================================================
+
+    function createObstacle() {
+
+        const types = [
+            "cactus",
+            "boulder",
+            "bush"
+        ];
+
+
+        const type =
+            types[
+                Math.floor(
+                    Math.random() *
+                    types.length
+                )
+            ];
+
+
+        let obstacle = {
+
+            type: type,
+
+            x: WIDTH + 20,
+
+            y: 0,
+
+            width: 0,
+
+            height: 0
+        };
+
+
+        if (
+            type === "cactus"
+        ) {
+
+            obstacle.width = 35;
+
+            obstacle.height =
+                50 +
+                Math.random() * 40;
+        }
+
+
+        else if (
+            type === "boulder"
+        ) {
+
+            obstacle.width =
+                50 +
+                Math.random() * 30;
+
+            obstacle.height =
+                30 +
+                Math.random() * 20;
+        }
+
+
+        else {
+
+            obstacle.width =
+                70 +
+                Math.random() * 30;
+
+            obstacle.height =
+                35 +
+                Math.random() * 20;
+        }
+
+
+        obstacle.y =
+            groundY -
+            obstacle.height;
+
+
+        obstacles.push(
+            obstacle
+        );
+    }
+
+
+    // =====================================================
+    // DRAW OBSTACLE
+    // =====================================================
+
+    function drawObstacle(
+        obstacle
+    ) {
+
+        const x =
+            obstacle.x;
+
+        const y =
+            obstacle.y;
+
+        const w =
+            obstacle.width;
+
+        const h =
+            obstacle.height;
+
+
+        // =================================================
+        // CACTUS
+        // =================================================
+
+        if (
+            obstacle.type === "cactus"
+        ) {
+
+            ctx.fillStyle =
+                "#2b8a3e";
+
+
+            // Main stem
+
+            ctx.fillRect(
+                x + w / 3,
+                y,
+                w / 3,
+                h
+            );
+
+
+            // Left arm
+
+            ctx.fillRect(
+                x,
+                y + h * 0.45,
+                w / 2,
+                9
+            );
+
+
+            ctx.fillRect(
+                x,
+                y + h * 0.25,
+                9,
+                h * 0.25
+            );
+
+
+            // Right arm
+
+            ctx.fillRect(
+                x + w / 2,
+                y + h * 0.3,
+                w / 2,
+                9
+            );
+
+
+            ctx.fillRect(
+                x + w - 9,
+                y + h * 0.15,
+                9,
+                h * 0.25
+            );
+
+
+            // Cactus highlights
+
+            ctx.strokeStyle =
+                "#74c69d";
+
+            ctx.lineWidth = 2;
+
+            ctx.beginPath();
+
+            ctx.moveTo(
+                x + w / 2,
+                y + 8
+            );
+
+            ctx.lineTo(
+                x + w / 2,
+                y + h - 8
+            );
+
+            ctx.stroke();
+        }
+
+
+        // =================================================
+        // BOULDER
+        // =================================================
+
+        else if (
+            obstacle.type === "boulder"
+        ) {
+
+            ctx.fillStyle =
+                "#795548";
+
+
+            ctx.beginPath();
+
+            ctx.ellipse(
+                x + w / 2,
+                y + h / 2,
+                w / 2,
+                h / 2,
+                0,
+                0,
+                Math.PI * 2
+            );
+
+            ctx.fill();
+
+
+            // Boulder highlight
+
+            ctx.fillStyle =
+                "#a1887f";
+
+            ctx.beginPath();
+
+            ctx.ellipse(
+                x + w * 0.35,
+                y + h * 0.3,
+                w * 0.18,
+                h * 0.15,
+                0,
+                0,
+                Math.PI * 2
+            );
+
+            ctx.fill();
+
+
+            // Crack
+
+            ctx.strokeStyle =
+                "#3e2723";
+
+            ctx.lineWidth = 2;
+
+            ctx.beginPath();
+
+            ctx.moveTo(
+                x + 12,
+                y + h * 0.4
+            );
+
+            ctx.lineTo(
+                x + 25,
+                y + h * 0.25
+            );
+
+            ctx.lineTo(
+                x + 35,
+                y + h * 0.5
+            );
+
+            ctx.stroke();
+        }
+
+
+        // =================================================
+        // BUSH
+        // =================================================
+
+        else {
+
+            ctx.fillStyle =
+                "#168aad";
+
+
+            // Bush circles
+
+            ctx.beginPath();
+
+            ctx.arc(
+                x + 20,
+                y + h * 0.55,
+                h * 0.45,
+                0,
+                Math.PI * 2
+            );
+
+            ctx.fill();
+
+
+            ctx.beginPath();
+
+            ctx.arc(
+                x + w / 2,
+                y + h * 0.35,
+                h * 0.55,
+                0,
+                Math.PI * 2
+            );
+
+            ctx.fill();
+
+
+            ctx.beginPath();
+
+            ctx.arc(
+                x + w - 20,
+                y + h * 0.55,
+                h * 0.45,
+                0,
+                Math.PI * 2
+            );
+
+            ctx.fill();
+
+
+            // Bottom
+
+            ctx.fillRect(
+                x + 5,
+                y + h / 2,
+                w - 10,
+                h / 2
+            );
+
+
+            // Bush flowers
+
+            ctx.fillStyle =
+                "#ffd43b";
+
+            ctx.beginPath();
+
+            ctx.arc(
+                x + 25,
+                y + 15,
+                4,
+                0,
+                Math.PI * 2
+            );
+
+            ctx.fill();
+
+            ctx.beginPath();
+
+            ctx.arc(
+                x + w - 25,
+                y + 20,
+                4,
+                0,
+                Math.PI * 2
+            );
+
+            ctx.fill();
+        }
+    }
+
+
+    // =====================================================
+    // JUMP
+    // =====================================================
+
+    function jump() {
+
+        if (
+            !dino.jumping &&
+            !gameOver
+        ) {
+
+            dino.velocityY =
+                dino.jumpPower;
+
+            dino.jumping = true;
+
+            // 🔊 Jump sound
+
+            playJumpSound();
+        }
+    }
+
+
+    // =====================================================
+    // UPDATE DINO
+    // =====================================================
+
+    function updateDinosaur() {
+
+        dino.velocityY +=
+            dino.gravity;
+
+        dino.y +=
+            dino.velocityY;
+
+
+        if (
+            dino.y >=
+            groundY -
+            dino.height
+        ) {
+
+            dino.y =
+                groundY -
+                dino.height;
+
+            dino.velocityY = 0;
+
+            dino.jumping = false;
+        }
+    }
+
+
+    // =====================================================
+    // UPDATE OBSTACLES
+    // =====================================================
+
+    function updateObstacles() {
+
+        obstacleTimer++;
+
+
+        if (
+            obstacleTimer >=
+            nextObstacleTime
+        ) {
+
+            createObstacle();
+
+            obstacleTimer = 0;
+
+
+            nextObstacleTime =
+                80 +
+                Math.random() * 80;
+        }
+
+
+        for (
+            let obstacle of obstacles
+        ) {
+
+            obstacle.x -=
+                gameSpeed;
+        }
+
+
+        obstacles =
+            obstacles.filter(
+                obstacle =>
+                obstacle.x +
+                obstacle.width > 0
+            );
+    }
+
+
+    // =====================================================
+    // COLLISION
+    // =====================================================
+
+    function checkCollision() {
+
+        const dinoBox = {
+
+            x: dino.x + 8,
+
+            y: dino.y + 8,
+
+            width: dino.width - 15,
+
+            height: dino.height - 8
+        };
+
+
+        for (
+            let obstacle of obstacles
+        ) {
+
+            const obstacleBox = {
+
+                x: obstacle.x + 5,
+
+                y: obstacle.y + 5,
+
+                width:
+                    obstacle.width - 10,
+
+                height:
+                    obstacle.height - 5
+            };
+
+
+            if (
+
+                dinoBox.x <
+                obstacleBox.x +
+                obstacleBox.width &&
+
+                dinoBox.x +
+                dinoBox.width >
+                obstacleBox.x &&
+
+                dinoBox.y <
+                obstacleBox.y +
+                obstacleBox.height &&
+
+                dinoBox.y +
+                dinoBox.height >
+                obstacleBox.y
+
+            ) {
+
+                return true;
+            }
+        }
+
+
+        return false;
+    }
+
+
+    // =====================================================
+    // SCORE
+    // =====================================================
+
+    function drawScore() {
+
+        ctx.fillStyle =
+            "#123";
+
+        ctx.font =
+            "bold 24px Arial";
+
+
+        ctx.fillText(
+            "🏆 Score: " +
+            Math.floor(score),
+
+            20,
+            35
+        );
+    }
+
+
+    // =====================================================
+    // GAME OVER
+    // =====================================================
+
+    function drawGameOver() {
+
+        // Dark transparent overlay
+
+        ctx.fillStyle =
+            "rgba(0,0,0,0.35)";
+
+        ctx.fillRect(
+            0,
+            0,
+            WIDTH,
+            HEIGHT
+        );
+
+
+        ctx.textAlign =
+            "center";
+
+
+        ctx.fillStyle =
+            "white";
+
+        ctx.font =
+            "bold 60px Arial";
+
+
+        ctx.fillText(
+            "GAME OVER",
+            WIDTH / 2,
+            180
+        );
+
+
+        ctx.font =
+            "bold 26px Arial";
+
+
+        ctx.fillText(
+            "🏆 Final Score: " +
+            Math.floor(score),
+
+            WIDTH / 2,
+            225
+        );
+
+
+        ctx.font =
+            "20px Arial";
+
+
+        ctx.fillText(
+            "Press R or click RESTART GAME",
+
+            WIDTH / 2,
+            270
+        );
+
+
+        ctx.textAlign =
+            "left";
+    }
+
+
+    // =====================================================
+    // UPDATE CLOUDS
+    // =====================================================
+
+    function updateClouds() {
+
+        for (
+            let cloud of clouds
+        ) {
+
+            cloud.x -= 0.3;
+
+
+            if (
+                cloud.x < -100
+            ) {
+
+                cloud.x =
+                    WIDTH + 100;
+
+                cloud.y =
+                    50 +
+                    Math.random() * 100;
+            }
+        }
+    }
+
+
+    // =====================================================
+    // GAME LOOP
+    // =====================================================
+
+    function gameLoop() {
+
+        ctx.clearRect(
+            0,
+            0,
+            WIDTH,
+            HEIGHT
+        );
+
+
+        drawBackground();
+
+
+        if (!gameOver) {
+
+            updateDinosaur();
+
+            updateObstacles();
+
+            updateClouds();
+
+
+            if (
+                checkCollision()
+            ) {
+
+                gameOver = true;
+
+                playCrashSound();
+            }
+
+
+            score += 0.1;
+
+
+            gameSpeed +=
+                0.0005;
+        }
+
+
+        drawDinosaur();
+
+
+        for (
+            let obstacle of obstacles
+        ) {
+
+            drawObstacle(
+                obstacle
+            );
+        }
+
+
+        drawScore();
+
+
+        if (gameOver) {
+
+            drawGameOver();
+        }
+
+
+        requestAnimationFrame(
+            gameLoop
+        );
+    }
+
+
+    // =====================================================
+    // RESTART
+    // =====================================================
+
+    function restartGame() {
+
+        gameOver = false;
+
+        score = 0;
+
+        gameSpeed = 6;
+
+        obstacleTimer = 0;
+
+        nextObstacleTime = 100;
+
+        obstacles = [];
+
+
+        dino.y =
+            groundY -
+            dino.height;
+
+        dino.velocityY = 0;
+
+        dino.jumping = false;
+    }
+
+
+    // =====================================================
+    // KEYBOARD
+    // =====================================================
+
+    document.addEventListener(
+        "keydown",
+        function(event) {
+
+            if (
+                event.code === "Space" ||
+                event.code === "ArrowUp"
+            ) {
+
+                event.preventDefault();
+
+                jump();
+            }
+
+
+            if (
+                event.key.toLowerCase() === "r"
+            ) {
+
+                if (gameOver) {
+
+                    restartGame();
+                }
+            }
+        }
+    );
+
+
+    // =====================================================
+    // START
+    // =====================================================
+
+    gameLoop();
+
+</script>
+
+</body>
+</html>
